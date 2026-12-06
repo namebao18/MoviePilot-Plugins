@@ -23,11 +23,14 @@ class LLMProviderFix(_PluginBase):
 
     plugin_name = "LLM 供应商修复"
     plugin_desc = (
-        "确保 Agent 始终使用系统 LLM 配置，不受 Agent Tokens 管理插件影响。"
-        "Agent 使用智能助手时自动走 DeepSeek 等系统配置，不再占用 ChatGPT 等插件的 Token 配额。"
+        "【本地定制】① 原功能：确保 Agent 始终使用系统 LLM 配置，不受 Agent Tokens 管理插件影响，"
+        "不再占用 ChatGPT 等插件的 Token 配额。"
+        "② 2026-12-06 追加：发请求前自动清洗「工具说明书」的 JSON Schema —— 把 const 改写为 enum、"
+        "删除空 enum 选项、删除 additionalProperties，修复谷歌 Gemini 因 schema 写法不兼容而整份退回的 400 报错。"
+        "⚠️ 停用本插件会让谷歌 400 立刻复现。"
     )
     plugin_icon = "llmfix.png"
-    plugin_version = "2.0.0"
+    plugin_version = "2.1.0"
     plugin_label = "系统工具"
     plugin_author = "local"
     plugin_config_prefix = "llmproviderfix_"
@@ -38,11 +41,69 @@ class LLMProviderFix(_PluginBase):
 
     def init_plugin(self, config: dict = None) -> None:
         """根据插件配置初始化运行状态。"""
+        self._apply_gemini_tool_schema_fix()
         self._enabled = False
         if not config:
             return
         self._enabled = bool(config.get("enabled"))
 
+    @staticmethod
+    def _apply_gemini_tool_schema_fix() -> None:
+        """
+        清洗工具参数 JSON Schema，使其能被 Gemini functionDeclaration 接受。
+
+        背景（2026-12-06）：MP v3.2.5 的 Agent 每次请求带 25 个工具，其中
+        ``skill_manage`` 等由 Pydantic ``Literal`` 生成，会带出 Gemini 不认的
+        关键字，实测上游连续报 400 INVALID_ARGUMENT：
+          1) ``Unknown name "const"`` —— skill_manage.action 等单值枚举；
+          2) ``enum[0]: cannot be empty`` —— 某字段 enum 含空字符串；
+          3) ``Unknown name "additionalProperties"`` —— Pydantic 的 dict 字段。
+        MP 自带的 ``_normalize_tool_schema`` 只处理了 dict 形式的
+        additionalProperties，漏了 ``true`` 形式，也没处理 const / 空 enum。
+
+        清洗规则（对所有模型生效，因为 MP 侧模型名是网关分组名 mp-agent，
+        判断不出后端是 Gemini；三条规则对 OpenAI 兼容上游均语义等价或无害）：
+          - ``const: X``      -> ``enum: [X]``
+          - ``enum`` 过滤空串；过滤后为空则整个 enum 去掉
+          - 删除 ``additionalProperties``
+        """
+        try:
+            from app.agent.llm import helper as llm_helper
+        except Exception as err:
+            logger.warning(f"Gemini 工具 schema 补丁跳过：导入 helper 失败 - {err}")
+            return
+        original = getattr(llm_helper, "_normalize_tool_schema", None)
+        if not callable(original) or getattr(original, "_mp_const_fixed", False):
+            return
+
+        def _clean(node):
+            """递归清洗一个 schema 节点。"""
+            if isinstance(node, dict):
+                out = {}
+                for key, value in node.items():
+                    if key == "additionalProperties":
+                        continue
+                    if key == "const":
+                        out["enum"] = [value]
+                        continue
+                    if key == "enum" and isinstance(value, list):
+                        values = [x for x in value if x not in ("", None)]
+                        if values:
+                            out["enum"] = values
+                        continue
+                    out[key] = _clean(value)
+                return out
+            if isinstance(node, list):
+                return [_clean(x) for x in node]
+            return node
+
+        def patched(schema, *, gemini_compatible: bool = False):
+            result = original(schema, gemini_compatible=gemini_compatible)
+            return _clean(result)
+
+        patched._mp_const_fixed = True
+        llm_helper._normalize_tool_schema = patched
+        logger.info("Gemini 工具 schema 补丁已生效：const->enum / 空enum / additionalProperties")
     def get_state(self) -> bool:
         """获取插件启用状态。"""
         return self._enabled

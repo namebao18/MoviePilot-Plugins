@@ -1,8 +1,8 @@
 {
   "LLMProviderFix": {
     "name": "LLM 供应商修复",
-    "description": "确保 Agent 始终使用系统 LLM 配置，不受 Agent Tokens 管理插件影响。",
-    "version": "2.0.0",
+    "description": "【本地定制】① 原功能：确保 Agent 始终使用系统 LLM 配置，不受 Agent Tokens 管理插件影响，不再占用 ChatGPT 等插件的 Token 配额。② 2026-12-06 追加：发请求前自动清洗「工具说明书」的 JSON Schema —— 把 const 改写为 enum、删除空 enum 选项、删除 additionalProperties，修复谷歌 Gemini 因 schema 写法不兼容而整份退回的 400 报错。⚠️ 停用本插件会让谷歌 400 立刻复现。",
+    "version": "2.1.0",
     "icon": "llmfix.png",
     "author": "local",
     "level": 1
