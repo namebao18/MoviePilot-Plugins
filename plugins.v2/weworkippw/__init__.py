@@ -21,7 +21,12 @@ from app.helper.cookiecloud import CookieCloudHelper
 #       老插件依赖的 EventType.UserMessage 事件根本不会派发 ⇒ 验证码收不到。
 #       新接口 plugin_input_interaction_manager 优先级高于 AI Agent，
 #       插件注册后，MP 会把「下一条文本」以 MessageAction 事件定向投递给本插件。
-from app.helper.interaction import plugin_input_interaction_manager
+# V3（2026-11-08 by WorkBuddy）：交互管理器迁到 app.application.messaging.plugin，
+# V2 路径经 compat 映射后缺该符号会抛 ImportError，此处双兼容（V2 行为不变）。
+try:
+    from app.helper.interaction import plugin_input_interaction_manager
+except ImportError:
+    from app.application.messaging.plugin import plugin_input_interaction_manager
 
 from playwright.sync_api import sync_playwright
 
@@ -32,8 +37,8 @@ class WeWorkIPPW(_PluginBase):
     plugin_desc = "!!docker用户用这个版本!!定时获取最新动态公网IP，配置到企业微信应用的可信IP列表里。"
     # 插件图标
     plugin_icon = "https://github.com/suraxiuxiu/MoviePilot-Plugins/blob/main/icons/micon.png?raw=true"
-    # 插件版本（本地改造：4.1.1，适配 MP 新版 AI Agent；含登录失败退避+降噪+上限+扫码防误杀）
-    plugin_version = "4.1.2"
+    # 插件版本（本地改造：4.1.3，适配 MP 新版 AI Agent；含登录失败退避+降噪+上限+扫码防误杀+IP检测补timeout）
+    plugin_version = "4.1.3"
     # 插件作者
     plugin_author = "suraxiuxiu"
     # 作者主页
@@ -55,6 +60,8 @@ class WeWorkIPPW(_PluginBase):
     _ip_pattern = r'\b(?:[0-9]{1,3}\.){3}[0-9]{1,3}\b'
     #获取ip地址的网址列表
     _ip_urls = ["https://myip.ipip.net", "https://ddns.oray.com/checkip", "https://ip.3322.net","https://4.ipw.cn"]
+    # 本地改造 4.1.3：IP 检测单 URL 超时（秒）。设了之后首个 URL 挂死会自动 fallback 到下一个
+    _ip_request_timeout = 10
     #当前ip地址
     _current_ip_address = '192.168.1.1'
     #企业微信应用管理地址
@@ -275,8 +282,8 @@ class WeWorkIPPW(_PluginBase):
 
     def get_ip_from_url(self, url):
         try:
-            # 发送 GET 请求
-            response = requests.get(url)
+            # 发送 GET 请求（本地改造 4.1.3：补 timeout，避免 URL 挂死把整轮 IP 检测拖到十几分钟）
+            response = requests.get(url, timeout=self._ip_request_timeout)
 
             # 检查响应状态码是否为 200
             if response.status_code == 200:
@@ -521,7 +528,7 @@ class WeWorkIPPW(_PluginBase):
                     base_url = page.url
                     absolute_url = urljoin(base_url, qr_img_relative_url)
                     self.post_message(channel=MessageChannel.Wechat,mtype=NotificationType.Plugin,title = "点击扫描二维码登录企业微信",image=absolute_url,link=absolute_url,userid=self._qr_send_users)
-                    response = requests.get(absolute_url)
+                    response = requests.get(absolute_url, timeout=30)
                     if response.status_code == 200:
                         with open(self.qr_path, "wb") as file:
                             file.write(response.content)
