@@ -17,8 +17,8 @@
   },
   "WeWorkIPPW": {
     "name": "企微配置IPpw版",
-    "description": "定时获取最新动态公网IP，配置到企业微信应用的可信IP列表里。（本地改造：适配 MP 新版 AI Agent 验证码输入会话 + 扫码登录防自动重载误杀）",
-    "version": "4.1.1",
+    "description": "定时获取最新动态公网IP，配置到企业微信应用的可信IP列表里。（本地改造：适配 MP 新版 AI Agent 验证码输入会话 + 扫码登录防自动重载误杀 + 数据库重建后cookie自动恢复） + IP检测补timeout（防单URL挂死拖垮整轮）",
+    "version": "4.1.3",
     "icon": "micon.png",
     "author": "suraxiuxiu",
     "level": 2
