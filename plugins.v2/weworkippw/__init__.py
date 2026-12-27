@@ -37,8 +37,8 @@ class WeWorkIPPW(_PluginBase):
     plugin_desc = "!!docker用户用这个版本!!定时获取最新动态公网IP，配置到企业微信应用的可信IP列表里。"
     # 插件图标
     plugin_icon = "https://github.com/suraxiuxiu/MoviePilot-Plugins/blob/main/icons/micon.png?raw=true"
-    # 插件版本（本地改造：4.1.3，适配 MP 新版 AI Agent；含登录失败退避+降噪+上限+扫码防误杀+IP检测补timeout）
-    plugin_version = "4.1.3"
+    # 插件版本（本地改造：4.1.4，适配 MP 新版 AI Agent；含登录失败退避+降噪+上限+扫码防误杀+IP检测补timeout+修复:ro挂载下QR.png写入只读目录失败）
+    plugin_version = "4.1.4"
     # 插件作者
     plugin_author = "suraxiuxiu"
     # 作者主页
@@ -52,16 +52,19 @@ class WeWorkIPPW(_PluginBase):
 
     script_path = os.path.abspath(__file__)
     script_dir = os.path.dirname(script_path)
-    qr_path = 'QR.png'
-    qr_path = os.path.join(script_dir, qr_path)
-    if os.path.exists(qr_path):
-        os.remove(qr_path)
+    # 本地改造 4.1.4：插件目录在 v3 下为 :ro 只读挂载，临时二维码改写到 /tmp
+    qr_path = os.path.join('/tmp', 'weworkippw_QR.png')
+    try:
+        if os.path.exists(qr_path):
+            os.remove(qr_path)
+    except OSError:
+        pass
     #匹配ip地址的正则
     _ip_pattern = r'\b(?:[0-9]{1,3}\.){3}[0-9]{1,3}\b'
     #获取ip地址的网址列表
-    _ip_urls = ["https://myip.ipip.net", "https://ddns.oray.com/checkip", "https://ip.3322.net","https://4.ipw.cn"]
+    _ip_urls = ["https://ip.3322.net", "https://ddns.oray.com/checkip", "https://myip.ipip.net", "https://api.ipify.org"]
     # 本地改造 4.1.3：IP 检测单 URL 超时（秒）。设了之后首个 URL 挂死会自动 fallback 到下一个
-    _ip_request_timeout = 10
+    _ip_request_timeout = 5
     #当前ip地址
     _current_ip_address = '192.168.1.1'
     #企业微信应用管理地址
@@ -530,9 +533,12 @@ class WeWorkIPPW(_PluginBase):
                     self.post_message(channel=MessageChannel.Wechat,mtype=NotificationType.Plugin,title = "点击扫描二维码登录企业微信",image=absolute_url,link=absolute_url,userid=self._qr_send_users)
                     response = requests.get(absolute_url, timeout=30)
                     if response.status_code == 200:
-                        with open(self.qr_path, "wb") as file:
-                            file.write(response.content)
-                        logger.info("打开插件详情扫描二维码登录企业微信")
+                        try:
+                            with open(self.qr_path, "wb") as file:
+                                file.write(response.content)
+                            logger.info("打开插件详情扫描二维码登录企业微信")
+                        except Exception as qr_err:
+                            logger.warning(f"保存二维码图片失败（不影响微信扫码）: {qr_err}")
                     else:
                         logger.info("无法下载二维码图片：", response.status_code)
                     # 本地改造（2026-10-07）：标记进入扫码等待窗口
@@ -634,8 +640,11 @@ class WeWorkIPPW(_PluginBase):
                 browser.close()
                 self._driver = None
             self.__update_config()
-            if os.path.exists(self.qr_path):
-                os.remove(self.qr_path)
+            try:
+                if os.path.exists(self.qr_path):
+                    os.remove(self.qr_path)
+            except OSError:
+                pass
         except Exception as e:
                 logger.error(f"登录失败:{e}")
                 self._clear_code_input_session()
